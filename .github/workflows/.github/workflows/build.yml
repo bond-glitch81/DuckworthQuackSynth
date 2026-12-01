@@ -1,0 +1,51 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check repo layout
+        shell: bash
+        run: |
+          echo "--- files in repo ---"
+          find . -path ./.git -prune -o -type f -print | head -100
+          echo "--- required files ---"
+          MISSING=""
+          for f in CMakeLists.txt Source/PluginProcessor.cpp Source/PluginEditor.cpp Assets/header.png Assets/mascot.png; do
+            if [ -f "$f" ]; then echo "OK       $f"; else echo "MISSING  $f"; MISSING=1; fi
+          done
+          if [ -n "$MISSING" ]; then
+            echo "::error::Required files are missing. See the MISSING lines above."
+            exit 1
+          fi
+
+      - name: Linux deps
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libjack-jackd2-dev ladspa-sdk libfreetype-dev \
+            libfontconfig1-dev libx11-dev libxcomposite-dev libxcursor-dev libxext-dev \
+            libxinerama-dev libxrandr-dev libxrender-dev libglu1-mesa-dev mesa-common-dev
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --config Release --parallel 4
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DuckworthQuackSynth-${{ matrix.os }}
+          path: build/DuckworthQuackSynth_artefacts/Release
+          if-no-files-found: error
